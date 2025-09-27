@@ -277,6 +277,8 @@ export const insertCandidateSchema = createInsertSchema(candidates).omit({
   completedAt: true,
   lastActiveAt: true,
 }).extend({
+  name: z.string().min(1, "Name cannot be empty").trim(),
+  email: z.string().email("Invalid email format").min(1, "Email cannot be empty").trim(),
   status: z.enum(["not_started", "collecting_info", "in_progress", "completed", "paused"]).default("not_started"),
   skills: z.array(z.string()).optional(),
   experience: z.array(z.object({
