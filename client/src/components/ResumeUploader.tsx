@@ -5,15 +5,45 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Upload, FileText, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-interface ResumeData {
+interface CandidateResumeData {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  skills: string[];
+  experience: {
+    company: string;
+    position: string;
+    duration: string;
+    description: string;
+  }[];
+  education: {
+    institution: string;
+    degree: string;
+    field: string;
+    year: string;
+  }[];
+  resumeMetadata: {
+    totalYearsExperience?: number;
+    keyTechnologies?: string[];
+    seniority?: "junior" | "mid" | "senior" | "lead";
+    extractionConfidence?: number;
+  };
+  status: string;
+}
+
+interface ExtractedData {
   name?: string;
   email?: string;
   phone?: string;
-  fullText: string;
+  skills: string[];
+  experience: any[];
+  education: any[];
+  metadata: any;
 }
 
 interface ResumeUploaderProps {
-  onUploadComplete: (data: ResumeData) => void;
+  onUploadComplete: (candidate: CandidateResumeData, extractedData: ExtractedData) => void;
   onError: (error: string) => void;
 }
 
@@ -21,49 +51,64 @@ export default function ResumeUploader({ onUploadComplete, onError }: ResumeUplo
   const [isUploading, setIsUploading] = useState(false);
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-  const [extractedData, setExtractedData] = useState<ResumeData | null>(null);
-
-  // Mock resume parsing function - in real implementation, this would call the backend
-  const parseResumeText = (text: string): ResumeData => {
-    // Basic regex patterns for extracting information
-    const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-    const phoneRegex = /(?:\+?1[-.]?)?\(?([0-9]{3})\)?[-.]?([0-9]{3})[-.]?([0-9]{4})/g;
-    const nameRegex = /^([A-Z][a-z]+\s+[A-Z][a-z]+)/m;
-    
-    const emails = text.match(emailRegex);
-    const phones = text.match(phoneRegex);
-    const nameMatch = text.match(nameRegex);
-    
-    return {
-      name: nameMatch?.[0] || undefined,
-      email: emails?.[0] || undefined,
-      phone: phones?.[0] || undefined,
-      fullText: text
-    };
-  };
+  const [extractedData, setExtractedData] = useState<ExtractedData | null>(null);
+  const [candidateData, setCandidateData] = useState<CandidateResumeData | null>(null);
 
   const handleFileUpload = useCallback(async (file: File) => {
-    if (!file.type.includes('pdf') && !file.type.includes('docx') && !file.type.includes('document')) {
+    // Validate file type
+    const allowedTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+    if (!allowedTypes.includes(file.type) && !file.name.toLowerCase().endsWith('.pdf') && !file.name.toLowerCase().endsWith('.docx')) {
       onError('Please upload a PDF or DOCX file.');
+      return;
+    }
+
+    // Validate file size (10MB limit)
+    if (file.size > 10 * 1024 * 1024) {
+      onError('File size must be under 10MB.');
       return;
     }
 
     setIsUploading(true);
     setUploadSuccess(false);
+    setExtractedData(null);
+    setCandidateData(null);
     
     try {
-      // Mock file reading - in real implementation, this would be sent to backend
-      const text = await file.text().catch(() => {
-        // Simulate extracted text for demo purposes
-        return `John Doe\nSoftware Engineer\nEmail: john.doe@example.com\nPhone: (555) 123-4567\n\nExperience:\n- Frontend Developer at TechCorp (2020-2023)\n- React, TypeScript, Node.js\n- Led development of user-facing features\n\nEducation:\n- BS Computer Science, State University (2016-2020)`;
+      // Create FormData for file upload
+      const formData = new FormData();
+      formData.append('resume', file);
+
+      // Send file to backend for parsing
+      const response = await fetch('/api/upload-resume', {
+        method: 'POST',
+        body: formData,
       });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Upload failed with status ${response.status}`);
+      }
+
+      const result = await response.json();
+
+      if (!result.success) {
+        throw new Error(result.message || 'Failed to parse resume');
+      }
+
+      // Update state with parsed data
+      const { candidate, extractedData: apiExtractedData } = result;
       
-      const parsedData = parseResumeText(text);
-      setExtractedData(parsedData);
+      setExtractedData(apiExtractedData);
+      setCandidateData(candidate);
       setUploadSuccess(true);
-      onUploadComplete(parsedData);
+      
+      // Call completion callback with both candidate and extracted data
+      onUploadComplete(candidate, apiExtractedData);
+
     } catch (error) {
-      onError('Failed to parse resume. Please try again.');
+      console.error('Resume upload error:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to process resume. Please try again.';
+      onError(errorMessage);
     } finally {
       setIsUploading(false);
     }
@@ -133,7 +178,7 @@ export default function ResumeUploader({ onUploadComplete, onError }: ResumeUplo
             <>
               <input
                 type="file"
-                accept=".pdf,.docx,.doc"
+                accept=".pdf,.docx"
                 onChange={handleFileSelect}
                 className="hidden"
                 id="resume-upload"
@@ -156,36 +201,138 @@ export default function ResumeUploader({ onUploadComplete, onError }: ResumeUplo
       </Card>
 
       {extractedData && (
-        <Card className="p-4" data-testid="extracted-data">
-          <h4 className="font-semibold mb-3 flex items-center gap-2">
+        <Card className="p-6" data-testid="extracted-data">
+          <h4 className="font-semibold mb-4 flex items-center gap-2">
             <CheckCircle className="h-4 w-4 text-chart-1" />
             Extracted Information
           </h4>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          
+          {/* Basic Information */}
+          <div className="space-y-6">
             <div>
-              <span className="text-muted-foreground">Name:</span>
-              <p className="font-medium" data-testid="extracted-name">
-                {extractedData.name || 'Not found'}
-              </p>
+              <h5 className="font-medium text-sm text-muted-foreground mb-2">BASIC INFORMATION</h5>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <span className="text-muted-foreground text-xs">Name:</span>
+                  <p className="font-medium" data-testid="extracted-name">
+                    {extractedData.name || 'Not found'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs">Email:</span>
+                  <p className="font-medium" data-testid="extracted-email">
+                    {extractedData.email || 'Not found'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs">Phone:</span>
+                  <p className="font-medium" data-testid="extracted-phone">
+                    {extractedData.phone || 'Not found'}
+                  </p>
+                </div>
+              </div>
             </div>
-            <div>
-              <span className="text-muted-foreground">Email:</span>
-              <p className="font-medium" data-testid="extracted-email">
-                {extractedData.email || 'Not found'}
-              </p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Phone:</span>
-              <p className="font-medium" data-testid="extracted-phone">
-                {extractedData.phone || 'Not found'}
-              </p>
-            </div>
+
+            {/* Skills */}
+            {extractedData.skills && extractedData.skills.length > 0 && (
+              <div>
+                <h5 className="font-medium text-sm text-muted-foreground mb-2">SKILLS</h5>
+                <div className="flex flex-wrap gap-2" data-testid="extracted-skills">
+                  {extractedData.skills.slice(0, 10).map((skill, index) => (
+                    <span 
+                      key={index}
+                      className="px-2 py-1 bg-primary/10 text-primary text-xs rounded-md"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                  {extractedData.skills.length > 10 && (
+                    <span className="px-2 py-1 bg-muted text-muted-foreground text-xs rounded-md">
+                      +{extractedData.skills.length - 10} more
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Experience */}
+            {extractedData.experience && extractedData.experience.length > 0 && (
+              <div>
+                <h5 className="font-medium text-sm text-muted-foreground mb-2">EXPERIENCE</h5>
+                <div className="space-y-3" data-testid="extracted-experience">
+                  {extractedData.experience.slice(0, 3).map((exp, index) => (
+                    <div key={index} className="border-l-2 border-primary/20 pl-3">
+                      <p className="font-medium text-sm">{exp.position}</p>
+                      <p className="text-xs text-muted-foreground">{exp.company} • {exp.duration}</p>
+                      {exp.description && (
+                        <p className="text-xs mt-1 text-muted-foreground line-clamp-2">
+                          {exp.description}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                  {extractedData.experience.length > 3 && (
+                    <p className="text-xs text-muted-foreground">
+                      +{extractedData.experience.length - 3} more positions
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Education */}
+            {extractedData.education && extractedData.education.length > 0 && (
+              <div>
+                <h5 className="font-medium text-sm text-muted-foreground mb-2">EDUCATION</h5>
+                <div className="space-y-2" data-testid="extracted-education">
+                  {extractedData.education.slice(0, 2).map((edu, index) => (
+                    <div key={index} className="border-l-2 border-chart-1/20 pl-3">
+                      <p className="font-medium text-sm">{edu.degree}</p>
+                      <p className="text-xs text-muted-foreground">{edu.institution}</p>
+                      <p className="text-xs text-muted-foreground">{edu.field} • {edu.year}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Metadata */}
+            {extractedData.metadata && (
+              <div>
+                <h5 className="font-medium text-sm text-muted-foreground mb-2">SUMMARY</h5>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+                  {extractedData.metadata.totalYearsExperience && (
+                    <div>
+                      <span className="text-muted-foreground">Experience:</span>
+                      <p className="font-medium">{extractedData.metadata.totalYearsExperience} years</p>
+                    </div>
+                  )}
+                  {extractedData.metadata.seniority && (
+                    <div>
+                      <span className="text-muted-foreground">Level:</span>
+                      <p className="font-medium capitalize">{extractedData.metadata.seniority}</p>
+                    </div>
+                  )}
+                  {extractedData.metadata.extractionConfidence && (
+                    <div>
+                      <span className="text-muted-foreground">Confidence:</span>
+                      <p className="font-medium">{Math.round(extractedData.metadata.extractionConfidence * 100)}%</p>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-muted-foreground">Status:</span>
+                    <p className="font-medium text-chart-1">Ready for Interview</p>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          {(!extractedData.name || !extractedData.email || !extractedData.phone) && (
+
+          {(!extractedData.name || !extractedData.email) && (
             <Alert className="mt-4">
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
-                Some information couldn't be extracted. Don't worry - our chatbot will help collect the missing details.
+                Some basic information couldn't be extracted. Don't worry - our chatbot will help collect the missing details during the interview setup.
               </AlertDescription>
             </Alert>
           )}

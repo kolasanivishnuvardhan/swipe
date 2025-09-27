@@ -9,11 +9,31 @@ import WelcomeBackModal from '@/components/WelcomeBackModal';
 import { User, Upload, MessageCircle, Trophy, CheckCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
-interface ResumeData {
-  name?: string;
-  email?: string;
+interface CandidateResumeData {
+  id: string;
+  name: string;
+  email: string;
   phone?: string;
-  fullText: string;
+  skills: string[];
+  experience: {
+    company: string;
+    position: string;
+    duration: string;
+    description: string;
+  }[];
+  education: {
+    institution: string;
+    degree: string;
+    field: string;
+    year: string;
+  }[];
+  resumeMetadata: {
+    totalYearsExperience?: number;
+    keyTechnologies?: string[];
+    seniority?: "junior" | "mid" | "senior" | "lead";
+    extractionConfidence?: number;
+  };
+  status: string;
 }
 
 interface Message {
@@ -30,7 +50,7 @@ type InterviewStep = 'upload' | 'info_collection' | 'interview' | 'completed';
 
 export default function IntervieweePage() {
   const [currentStep, setCurrentStep] = useState<InterviewStep>('upload');
-  const [candidateData, setCandidateData] = useState<ResumeData | null>(null);
+  const [candidateData, setCandidateData] = useState<CandidateResumeData | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isInterviewActive, setIsInterviewActive] = useState(false);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
@@ -64,25 +84,25 @@ export default function IntervieweePage() {
     }
   }, []);
 
-  const handleResumeUpload = (data: ResumeData) => {
-    setCandidateData(data);
+  const handleResumeUpload = (candidateData: CandidateResumeData, extractedData: any) => {
+    setCandidateData(candidateData);
     setCurrentStep('info_collection');
     
-    // Add welcome message
+    // Add welcome message with richer information
     const welcomeMsg: Message = {
       id: '1',
       sender: 'bot',
-      content: `Hello! I've processed your resume and extracted some information. Let me verify a few details before we begin the interview.`,
+      content: `Hello ${candidateData.name}! I've processed your resume and extracted comprehensive information including ${candidateData.skills.length} skills, ${candidateData.experience.length} work experiences, and ${candidateData.education.length} educational backgrounds. Let me verify a few details before we begin the interview.`,
       timestamp: new Date()
     };
     
     setMessages([welcomeMsg]);
     
     // Check for missing information
-    const missing = [];
-    if (!data.name) missing.push('name');
-    if (!data.email) missing.push('email');
-    if (!data.phone) missing.push('phone');
+    const missing: string[] = [];
+    if (!candidateData.name || candidateData.name === 'Unknown') missing.push('name');
+    if (!candidateData.email) missing.push('email');
+    if (!candidateData.phone) missing.push('phone');
     
     if (missing.length > 0) {
       setTimeout(() => {
@@ -96,10 +116,14 @@ export default function IntervieweePage() {
       }, 1000);
     } else {
       setTimeout(() => {
+        const skillsText = candidateData.skills.length > 0 ? `\nSkills: ${candidateData.skills.slice(0, 5).join(', ')}${candidateData.skills.length > 5 ? '...' : ''}` : '';
+        const expText = candidateData.resumeMetadata?.totalYearsExperience ? `\nExperience: ${candidateData.resumeMetadata.totalYearsExperience} years` : '';
+        const seniorityText = candidateData.resumeMetadata?.seniority ? `\nLevel: ${candidateData.resumeMetadata.seniority}` : '';
+        
         const confirmMsg: Message = {
           id: '2',
           sender: 'bot',
-          content: `Perfect! I have all your information:\n\nName: ${data.name}\nEmail: ${data.email}\nPhone: ${data.phone}\n\nShall we begin the interview? This will be a 6-question assessment covering easy, medium, and hard topics.`,
+          content: `Perfect! I have all your information:\n\nName: ${candidateData.name}\nEmail: ${candidateData.email}\nPhone: ${candidateData.phone}${skillsText}${expText}${seniorityText}\n\nShall we begin the interview? This will be a 6-question assessment covering easy, medium, and hard topics.`,
           timestamp: new Date()
         };
         setMessages(prev => [...prev, confirmMsg]);
@@ -108,7 +132,7 @@ export default function IntervieweePage() {
     
     toast({
       title: 'Resume Processed',
-      description: 'Your information has been extracted successfully.',
+      description: `Successfully extracted ${candidateData.skills.length} skills and ${candidateData.experience.length} work experiences.`,
     });
   };
 
