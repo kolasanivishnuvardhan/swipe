@@ -560,4 +560,112 @@ export const calculateTimeEfficiency = (timeUsed: number, timeAllocated: number)
   return Math.min(timeUsed / timeAllocated, 1);
 };
 
+// API endpoint validation schemas
+export const startInterviewSchema = z.object({
+  candidateId: z.string().min(1, "Candidate ID is required"),
+  categories: z.array(z.enum(["javascript", "typescript", "react", "node", "algorithms", "system_design", "general"])).optional().default(["javascript", "algorithms"]),
+  difficultyDistribution: z.object({
+    easy: z.number().min(0).default(2),
+    medium: z.number().min(0).default(2),
+    hard: z.number().min(0).default(2),
+  }).optional().default({ easy: 2, medium: 2, hard: 2 }),
+  totalQuestions: z.number().min(3).max(15).optional().default(6),
+});
+
+export const submitAnswerSchema = z.object({
+  sessionId: z.string().min(1, "Session ID is required"),
+  questionIndex: z.number().min(0, "Question index must be non-negative"),
+  answer: z.string().optional(),
+  timeUsed: z.number().min(0, "Time used must be non-negative"),
+  isSkipped: z.boolean().default(false),
+}).refine(data => {
+  return (data.answer && data.answer.trim().length > 0 && !data.isSkipped) || 
+         (!data.answer || data.answer.trim().length === 0) && data.isSkipped;
+}, {
+  message: "Answer must have content or be marked as skipped",
+});
+
+export const chatMessageSchema = z.object({
+  sessionId: z.string().min(1, "Session ID is required"),
+  message: z.string().min(1, "Message cannot be empty"),
+  metadata: z.object({
+    containsCode: z.boolean().optional(),
+    questionContext: z.string().optional(),
+  }).optional(),
+});
+
+export const candidatesQuerySchema = z.object({
+  page: z.coerce.number().min(1).default(1),
+  limit: z.coerce.number().min(1).max(100).default(20),
+  status: z.enum(["not_started", "collecting_info", "in_progress", "completed", "paused"]).optional(),
+  sortBy: z.enum(["name", "email", "finalScore", "createdAt", "lastActiveAt"]).default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
+  search: z.string().optional(),
+});
+
+export const dashboardStatsSchema = z.object({
+  dateRange: z.enum(["daily", "weekly", "monthly"]).default("monthly"),
+  startDate: z.coerce.date().optional(),
+  endDate: z.coerce.date().optional(),
+});
+
+// Response type definitions for consistent API responses
+export interface ApiResponse<T = any> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  message?: string;
+  pagination?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface InterviewSessionResponse {
+  session: InterviewSession;
+  candidate: Candidate;
+  currentQuestion?: QuestionBankItem;
+  progress: {
+    questionsCompleted: number;
+    totalQuestions: number;
+    timeSpent: number;
+    isComplete: boolean;
+  };
+  nextQuestion?: QuestionBankItem;
+}
+
+export interface ChatResponse {
+  message: ChatMessage;
+  sessionUpdated?: boolean;
+  nextAction?: "continue" | "next_question" | "complete";
+}
+
+export interface DashboardStats {
+  overview: {
+    totalCandidates: number;
+    completedInterviews: number;
+    activeInterviews: number;
+    averageScore: number;
+    averageCompletionTime: number;
+  };
+  scoreDistribution: {
+    "0-25": number;
+    "26-50": number;
+    "51-75": number;
+    "76-90": number;
+    "91-100": number;
+  };
+  categoryPerformance: Record<QuestionCategory, {
+    averageScore: number;
+    totalAttempts: number;
+  }>;
+  recentActivity: {
+    completedToday: number;
+    startedToday: number;
+    trend: "up" | "down" | "stable";
+  };
+}
+
 // Removed legacy user schema - auth system was unused and had security vulnerabilities
